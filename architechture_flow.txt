@@ -1,0 +1,132 @@
+RAG-CHATBOT — MILESTONE AND STEP TRACKER
+
+MILESTONE 1 — LOCAL SETUP AND COMPONENT CHECKS
+
+What we built
+A working local Streamlit app with environment configuration and checks
+for MongoDB, Chroma, and the local embedding model.
+
+Tools used
+Python, Git Bash, Git, pip, Streamlit, PyMongo, Chroma, Sentence
+Transformers, python-dotenv, and the Groq SDK.
+
+What we covered
+Virtual environments, dependency management, private configuration,
+database connectivity, persistent vector storage, and embeddings.
+
+Completed steps
+1. Created and activated the .venv virtual environment.
+2. Installed the project packages one at a time — streamlit, groq,
+   sentence-transformers, chromadb, pymongo, pypdf, and python-dotenv.
+3. Recorded installed versions in requirements.txt with pip freeze.
+   The pip check command found no broken requirements.
+4. Created app.py and launched the first Streamlit page on localhost:8501.
+5. Created .env.example with placeholders and copied it to a local .env.
+6. Configured .gitignore and verified that Git ignores .env and the
+   local Streamlit secrets file.
+7. Created rag_chatbot/config.py and verified that Python loads the Groq
+   model name and MongoDB settings.
+8. Connected to MongoDB with PyMongo and verified that the ping returned OK.
+9. Opened the persistent Chroma store under data/chroma and verified its
+   heartbeat.
+10. Wrote a test record to Chroma and read it back in a separate Python
+    process, confirming that it was saved to disk.
+11. Ran all-MiniLM-L6-v2 on the CPU. One sentence produced shape (384,),
+    and a list of two sentences produced shape (2, 384).
+12. Added a Groq API key to .env and verified that Python could read it.
+
+Groq API test response — Pending
+
+
+MILESTONE 2 — GOOGLE SIGN-IN AND USER IDENTITY
+
+What we built
+Google sign-in and sign-out in Streamlit, with a MongoDB user ID for
+each signed-in account.
+
+Tools used
+Google Cloud Console, Google Auth Platform, OpenID Connect, Streamlit,
+Authlib, PyMongo, and MongoDB.
+
+What we covered
+OAuth client registration, the consent screen, the local redirect URL,
+Streamlit secrets, the Google identity fields, and how the app links
+a Google account to a MongoDB user record.
+
+Completed steps
+1. Installed Streamlit's authentication extra and verified Authlib.
+2. Created and selected the Rag Chatbot project in Google Cloud.
+3. Configured the Google Auth Platform consent screen.
+4. Created a web OAuth client and registered
+   http://localhost:8501/oauth2callback as its redirect URL.
+5. Replaced the first client secret and configured a test account.
+6. Created .streamlit/secrets.toml and verified that Git ignores it.
+7. Added Google sign-in and verified that the app displayed a welcome
+   message after login.
+8. Added sign-out and returned signed-out visitors to the login screen.
+9. Verified that Streamlit received Google's issuer (iss) and stable
+   account identifier (sub).
+10. Added a unique MongoDB index on the issuer and subject pair.
+11. Added get_or_create_user() and verified that two calls for the same
+    identity returned the same MongoDB user ID.
+12. Connected the real sign-in flow to MongoDB and verified that
+    Account connected appeared after signing out and back in.
+
+
+MILESTONE 3 — PRIVATE DOCUMENT UPLOAD AND INDEXING
+
+What we're building
+A private document library where each user can upload PDF and TXT
+files, give them display names, and see their indexing status.
+
+Tools used
+Streamlit for the upload form, pathlib for local file storage, PyMongo
+for document records, pypdf for PDF text extraction, Sentence
+Transformers for embeddings, and Chroma for the searchable index.
+
+What we're covering
+Upload validation, user-specific storage, document records, text
+extraction, page references, chunking, embeddings, and indexing.
+
+Completed steps
+1. Built the Streamlit form with a document name field and a PDF/TXT
+   file picker.
+2. Added a Python validation function for supported extensions and
+   non-empty files.
+3. Connected validation to the form and verified that a non-empty TXT
+   file passed and an empty TXT file showed a warning.
+4. Built and verified a storage key using the owner's ID as the folder
+   name and the document's ID as the filename.
+5. Saved an original TXT upload under data/uploads/ and verified that
+   the stored text could be read back.
+6. Created a unique MongoDB index on owner_id and name_key so each
+   user has their own set of document names.
+7. Normalized document names by trimming surrounding spaces and
+   creating a case-insensitive lookup key.
+8. Created a MongoDB document record with an initial status of
+   processing and verified that its ID matched the saved file's ID.
+9. Added and verified a backend status update that checks ownership
+   before moving a document from processing to ready or failed.
+
+Current step — Connect the upload form to storage and document records
+In progress. The register_upload() code combines MongoDB record creation
+and local file saving. The successful-upload and duplicate-name checks
+are pending confirmation. Streamlit form integration comes next.
+
+Remaining steps
+Extract text from PDF and TXT files — Pending
+Split text into chunks and preserve source details — Pending
+Generate embeddings and write the chunks to Chroma — Pending
+Show processing, ready, or failed status in Streamlit — Pending
+
+
+MILESTONE 4 — CHATS, DOCUMENT ATTACHMENTS, AND HISTORY
+Pending
+
+
+MILESTONE 5 — DOCUMENT RETRIEVAL AND CITED ANSWERS
+Pending
+
+
+MILESTONE 6 — VERIFY CHAT PERSISTENCE AND ACCESS ISOLATION
+Pending

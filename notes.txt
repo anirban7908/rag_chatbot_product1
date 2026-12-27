@@ -1,0 +1,79 @@
+- Use python -m pip to make sure pip runs through the same Python interpreter. [auth] installs the extra dependencies for Google sign-in, and the version range limits which Streamlit versions pip can choose. Can add the authentication dependencies when we reach that step.
+
+- the grep command to keep requirements.txt as a list of the packages you chose directly. It preserved the streamlit[auth] entry and avoided adding it twice. That was more complicated than you needed.
+
+- sentence-transformers helps your chatbot find the right passage in a PDF or TXT file. It turns document chunks and questions into lists of numbers called embeddings. Chroma compares those embeddings to find passages with a similar meaning, and Groq uses the selected passages to write the answer.
+
+For example, if you ask “Can I claim taxi costs?”, the search can find a passage that says “Employees may request reimbursement for cab fares”, even though the wording differs.
+
+The python -c ... command simply checks that Python can import the package and prints its version. We’ll download and test the embedding model in a later step.
+
+- RAG-CHATBOT — PYTHON PACKAGE NOTES
+
+1. streamlit
+   Builds the chatbot’s web interface.
+   Example — Display the dashboard, accept document uploads, and show chat
+   history and answers.
+
+2. groq
+   Calls the Groq API to generate answers.
+   Example — Send the user's question and excerpts retrieved from the chat's
+   attached documents to the model.
+
+3. sentence-transformers
+   Runs the local embedding model, all-MiniLM-L6-v2.
+   Example — Turn a document chunk and a user's question into vectors that
+   can be compared by meaning.
+
+4. chromadb
+   Stores document chunks and their embeddings, then searches for relevant
+   passages.
+   Example — Search only the chunks owned by the signed-in user and attached
+   to the current chat.
+
+5. pymongo
+   Connects the Python application to MongoDB.
+   Example — Save chat messages, reopen previous conversations, and look up
+   which documents are attached to a chat.
+
+6. pypdf
+   Extracts text from text-based PDFs page by page.
+   Example — Keep the page number with each extracted passage so the answer
+   can cite it. Python can read TXT files directly.
+
+7. python-dotenv
+   Loads values from the local .env file into environment variables.
+   Example — Load GROQ_MODEL, MONGODB_URI, and GROQ_API_KEY so the app can
+   read them with os.getenv().
+
+QUICK REFERENCE
+
+MongoDB remembers the conversation.
+Chroma finds relevant document passages.
+Groq writes the answer using those passages.
+
+AUTOMATICALLY INSTALLED DEPENDENCIES
+
+pip freeze lists both the packages you installed directly and their
+dependencies. For example, torch runs the embedding model, transformers
+provides model and tokenizer support, and tokenizers converts text into
+inputs the model can process. Your project calls sentence-transformers
+directly, which uses these dependencies internally.
+
+
+Why we use Google sign-in
+Rag-Chatbot needs to know who is signed in so it can show the right documents and conversations. We use Google’s OpenID Connect sign-in, which is built on OAuth 2.0. Google verifies the user’s identity, so your app can offer sign-in without storing passwords or building a password reset flow. docs.streamlit.io
+
+After sign-in, Google gives Streamlit a stable account identifier called sub. Your app maps it to a MongoDB user ID. That MongoDB ID is what your app uses to enforce access. For example, if you upload a PDF, a second user who signs in with Google still can’t fetch it or retrieve passages from it. Google verifies who signed in. Your app decides what that person can access.
+
+Connect Streamlit to your Google OAuth client:
+This step connects your local Streamlit app to the Google OAuth client you created. Google knows about your app through the OAuth client registration. Streamlit learns how to use that registration through .streamlit/secrets.toml.
+
+Streamlit looks for .streamlit/secrets.toml in your project. The [auth] line groups the settings it uses for sign-in. Your .env holds settings your Python code loads, such as the Groq key and MongoDB address. docs.streamlit.io
+Setting	What it does
+client_id	Tells Google which registered app is requesting sign-in.
+client_secret	Lets your Streamlit server authenticate itself to Google when it exchanges the authorization code. Use the replacement secret you generated.
+redirect_uri	Tells Google where to send the browser back after sign-in. http://localhost:8501/oauth2callback must match the URI registered in Google Cloud exactly. Streamlit handles this callback.
+cookie_secret	Lets Streamlit sign its login cookie so it can detect tampering. The secrets.token_urlsafe(32) command generates this random value locally.
+server_metadata_url	Points Streamlit to Google’s OpenID Connect configuration, where it can discover the sign-in endpoints and the keys used to verify Google’s identity tokens.
+Once we add the login button, the flow will be Streamlit sends the browser to Google → Google signs the user in → the browser returns to Streamlit → Streamlit verifies the identity and makes it available through st.user. Later, we’ll use that identity to find the right MongoDB user record.

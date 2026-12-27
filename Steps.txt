@@ -1,0 +1,762 @@
+Step 1 — Create a virtual environment 
+    python --version
+    python -m venv .venv
+    source .venv/Scripts/activate
+    python -m pip --version
+
+Step 2 — Install Streamlit: Streamlit will provide the dashboard and chat interface. Install it with the auth extra so the same environment supports Google sign-in when we reach authentication
+    
+    Commands to run:
+    ---------
+    pip freeze > requirements.txt
+    python -m pip install 'streamlit[auth]>=1.66.0,<2.0'
+    python -m streamlit --version
+
+Step 3 -- Install Groq
+    The groq package lets your Python app call the Groq API to generate answers. For this step, you only need to install the SDK. We’ll configure the API key when we test a request.
+    
+    Commands to run:
+    ---------
+    pip install groq
+    pip show groq
+    pip freeze > requirements.txt
+
+Step 4 -- Install Sentence Transformers: sentence-transformers converts document chunks and questions into embeddings, which let the chatbot search for passages by meaning. The first install may take longer because it also installs PyTorch.
+
+    Commands:
+    ----------
+    pip install sentence-transformers
+    python -c "import sentence_transformers; print(sentence_transformers.__version__)"
+
+Step 5 -- Install Chroma DB: Sentence Transformers creates the embeddings. Chroma stores them alongside the document chunks and lets the chatbot search them later. We’ll use a local Chroma database so the index survives app restarts.
+
+    Commands:
+    ----------
+    pip install chromadb
+    pip show chromadb
+
+Step 6 -- PyMongo:PyMongo is the Python driver your app will use to connect to MongoDB. MongoDB will store user records, document details, chat history, and which documents belong to each chat. 
+
+    Commands:
+    ----------
+    pip install pymongo
+    pip show pymongo
+
+Step 7 -- PyMongo: pypdf extracts text from uploaded PDFs page by page. Keeping the page number lets the chatbot cite where it found an answer. We’ll start with PDFs that contain selectable text. Scanned pages need OCR.
+
+    Commands:
+    ----------
+    pip install pypdf
+    pip show pypdf
+
+Step 8 -- Python-Dotenv: python-dotenv lets Python load settings from a local .env file. Use it for your Groq API key and MongoDB connection string, keeping those values out of the Python source.
+
+    Commands:
+    ----------
+    pip install python-dotenv
+    pip show python-dotenv
+    pip freeze > requirements.txt
+
+-----------------------------------------------------------------------------------------------------
+Milestone 1 — Create your first Streamlit page
+Create app.py in the project root, next to requirements.txt. This small page verifies that Streamlit can load and display your own Python code.
+
+In app.py, import Streamlit as st, use st.title() to display Rag Chatbot, and use st.write() to display Welcome to the document chatbot.
+
+Save the file and run this in Git Bash with .venv active:
+streamlit run app.py
+
+Milestone 1 — Create your configuration template
+Create .env.example next to app.py. This file lists the settings the app will need so you can recreate the setup on another machine.
+
+Use one NAME=value entry per line. Add these four settings:
+Setting	Value
+GROQ_API_KEY	your_groq_api_key_here
+GROQ_MODEL	openai/gpt-oss-20b
+MONGODB_URI	mongodb://127.0.0.1:27017
+MONGODB_DB	rag_chatbot
+Keep the placeholder for the API key. We’ll put real credentials in a separate .env file after setting up .gitignore.
+
+
+Protect local files with .gitignore
+Create or edit .gitignore in the project root. Add one pattern per line for .env, .venv/, data/, __pycache__/, and .streamlit/secrets.toml. Keep .env.example trackable so it can serve as the setup template.
+
+If you’ve already initialized Git, verify the rule in Git Bash:
+git check-ignore -v .env .env.example
+
+The output should list .env only. You can run this check before creating the real .env file.
+
+
+Create your local .env
+The template documents the settings. Your app will read the actual values from .env.
+
+If .env doesn’t exist yet, run this in Git Bash from the project root:
+cp .env.example .env
+git status --short --ignored -- .env
+
+You should see !! .env, which confirms the file exists and Git ignores it. Leave the Groq key as a placeholder for this step.
+
+Next step — Load one setting from .env
+Create rag_chatbot/config.py. This module will give the rest of the app one place to read configuration. Start with GROQ_MODEL because you can verify it without exposing a secret.
+- Use load_dotenv() from dotenv to load the project-root .env. Hint: Path(__file__).resolve().parents[1] points to the project root from config.py.
+- After loading the file, use os.getenv() to read GROQ_MODEL and expose it as a module-level setting.
+From the project root, verify it in Git Bash:
+python -c "from rag_chatbot.config import GROQ_MODEL; print(GROQ_MODEL)"
+
+Next step — Ping MongoDB
+Create rag_chatbot/storage/mongo.py. Write a function called ping_mongodb() that:
+1. Imports MongoClient from pymongo and MONGODB_URI from rag_chatbot.config.
+2. Opens a MongoClient in a with block, using serverSelectionTimeoutMS=3000 so the check fails quickly if the server is unreachable.
+3. Returns the result of client.admin.command("ping"). A ping checks connectivity without writing any data.
+Run this from the project root in Git Bash:
+python -c "from rag_chatbot.storage.mongo import ping_mongodb; print(ping_mongodb())"
+Put these two lines inside ping_mongodb() in rag_chatbot/storage/mongo.py:
+with MongoClient(MONGODB_URI, serverSelectionTimeoutMS=3000) as client:
+    return client.admin.command("ping")
+
+MongoClient connects lazily, so ping is what actually tests the connection. The timeout gives PyMongo about 3 seconds to find a usable server. The with block closes the client when the function returns or raises an error.
+
+{'ok': 1.0} means MongoDB received the ping and responded successfully.
+with MongoClient(MONGODB_URI, serverSelectionTimeoutMS=3000) as client:
+
+MongoClient creates a client configured to use the server at MONGODB_URI. PyMongo waits up to 3 seconds to find a suitable server when an operation needs one. The with block automatically closes the client when the block ends, even if the operation raises an error.
+    return client.admin.command("ping")
+
+client.admin selects MongoDB’s admin database, and .command("ping") sends a command that checks whether the server responds. It doesn’t read or write your chatbot data. return passes MongoDB’s reply back to your caller, and the with block closes the client before the caller receives it.
+
+Quick check: The first line prepares the client. The second line is where your script actually tests the connection.
+
+
+Next step — Open the local Chroma store
+Create rag_chatbot/storage/vector_store.py. MongoDB is reachable, so now we’ll verify that Chroma can open its own storage directory. Later, this store will hold document chunks and their embeddings.
+
+Write a function called check_chroma() that:
+1. Builds the path to data/chroma/ from the project root. Hint: From vector_store.py, Path(__file__).resolve().parents[2] points to the project root.
+2. Opens a chromadb.PersistentClient with that path. Pass the path as a string.
+3. Returns the result of client.heartbeat().
+Run this from the project root in Git Bash:
+python -c "from rag_chatbot.storage.vector_store import check_chroma; print(check_chroma())"
+
+Your task: Write the function and run the check. A large integer means Chroma responded. Also check that data/chroma/ appeared. We’ll test saving and reopening a record separately.
+Path(__file__).resolve().parents[2] starts from the location of vector_store.py and walks up to your project root.
+- __file__ is the path to the Python file where the expression runs.
+- Path(__file__).resolve() gives you its absolute path.
+- .parents lists the containing folders, starting at index 0.
+Expression	Folder it points to
+.parents[0]	Rag-chatbot/rag_chatbot/storage
+.parents[1]	Rag-chatbot/rag_chatbot
+.parents[2]	Rag-chatbot
+Once you have the project root, use / to join the next two folder names:
+chroma_path = Path(__file__).resolve().parents[2] / "data" / "chroma"
+That builds D:\Personal\Ai_projects\Rag-chatbot\data\chroma regardless of which folder you ran Python from. The expression builds the path. Chroma uses it when opening the store.
+
+Your task: Temporarily print chroma_path inside check_chroma() and verify that it ends in Rag-chatbot\data\chroma.
+
+I have created this? What should I do next?
+Your screenshot shows data/chroma inside rag_chatbot. In our layout, data belongs at the project root, alongside rag_chatbot and app.py. The storage folder is already in the right place.
+
+Open rag_chatbot/storage/vector_store.py and check that your path uses parents[2]:
+chroma_path = Path(__file__).resolve().parents[2] / "data" / "chroma"
+Pass str(chroma_path) to chromadb.PersistentClient and return client.heartbeat(). Chroma will create the storage directory when it opens the store.
+
+Your task: Run the check below. You should see a large integer in the terminal and a new root-level data/chroma folder in VS Code.
+python -c "from rag_chatbot.storage.vector_store import check_chroma; print(check_chroma())"
+In rag_chatbot/storage/vector_store.py, write:
+from pathlib import Path
+
+import chromadb
+
+
+def check_chroma() -> int:
+    project_root = Path(__file__).resolve().parents[2]
+    chroma_path = project_root / "data" / "chroma"
+
+    client = chromadb.PersistentClient(path=str(chroma_path))
+    return client.heartbeat()
+
+Save the file, then run this in Git Bash from the project root:
+python -c "from rag_chatbot.storage.vector_store import check_chroma; print(check_chroma())"
+
+Next step — Save one test record in Chroma
+Edit rag_chatbot/storage/vector_store.py and add a function called write_chroma_test_record(). The heartbeat verified that Chroma opens. This step verifies that it can write a record.
+
+Inside the function:
+1. Open the same persistent Chroma store as check_chroma().
+2. Use get_or_create_collection() with the name setup_check and embedding_function=None. We’ll supply a test vector directly, so this check needs no model download.
+3. Use upsert() with ids=["sample-1"], documents=["Chroma persistence test"], and embeddings=[[0.1, 0.2, 0.3]]. Using the same ID lets you rerun the check without creating duplicates.
+4. Return collection.count().
+Your task: Run this command and share the result. It should print 1. In the next step, we’ll reopen the store in a fresh Python process and read that record back.
+python -c "from rag_chatbot.storage.vector_store import write_chroma_test_record; print(write_chroma_test_record())"
+def write_chroma_test_record():
+    client = get_chroma_client() 
+    collection =  client.get_or_create_collection(
+        name="setup_check",
+        embedding_function=None,
+    )
+    collection.upsert(
+        ids=["sample-1"],
+        documents=["Chroma persistence test"],
+        embeddings=[[0.1, 0.2, 0.3]],
+    )
+
+    return collection.count()
+
+Next step — Read the saved record
+In rag_chatbot/storage/vector_store.py, add a function called read_chroma_test_record():
+1. Reuse the function that opens your persistent Chroma client.
+2. Open setup_check with get_collection() and pass embedding_function=None. get_collection() will raise an error if the collection is missing.
+3. Use collection.get() with ids=["sample-1"] and include=["documents"]. Return the documents list from the result.
+Your task: Run the command below and share the output. It should print ['Chroma persistence test'].
+python -c "from rag_chatbot.storage.vector_store import read_chroma_test_record; print(read_chroma_test_record())"
+def read_chroma_test_record():
+    client = get_chroma_client() 
+    
+    collection =  client.get_collection(
+            name="setup_check",
+            embedding_function=None,
+        )
+
+    documents = collection.get(ids=["sample-1"], include=["documents"])
+    return documents["documents"]
+
+
+
+Next step — Generate your first local embedding
+Create rag_chatbot/rag/embeddings.py. So far, you’ve stored a test vector that you wrote by hand. Now you’ll check that your app can turn a sentence into a real vector on your CPU.
+
+Write a function called check_embedding() that:
+1. Loads sentence-transformers/all-MiniLM-L6-v2 using SentenceTransformer with device="cpu".
+2. Calls the model’s encode() method with a single string, such as "How do I book a service?".
+3. Returns the result’s .shape.
+The first run downloads the model files. You don’t need a Groq or OpenAI key for this check.
+
+Your task: Run the command below and share the output. A shape of (384,) means the model turned your sentence into one vector with 384 numbers.
+python -c "from rag_chatbot.rag.embeddings import check_embedding; print(check_embedding())"
+
+from sentence_transformers import SentenceTransformer
+
+def check_embedding() -> tuple[int, ...]:
+    model = SentenceTransformer(
+        "sentence-transformers/all-MiniLM-L6-v2",
+        device="cpu",
+    )
+    embedding = model.encode("How do I book a service?")
+    return embedding.shape
+
+
+Next step — Add your Groq API key
+The local embedding test is complete. Now we’ll prepare the Groq connection so the chatbot can turn retrieved passages into an answer.
+1. Create a key on the Groq API Keys page. console.groq.com
+2. In your project’s .env file, replace your_groq_api_key_here with your key. Leave .env.example unchanged.
+Run this in Git Bash to check that Python can read the key without displaying it:
+python -c "from dotenv import dotenv_values; key = dotenv_values('.env').get('GROQ_API_KEY'); print(bool(key and ke
+
+
+Next step — Send one test request to Groq
+Create rag_chatbot/rag/generation.py and write a function named check_groq():
+1. Import Groq from groq and GROQ_MODEL from rag_chatbot.config.
+2. Create a client with Groq(). Importing your config loads .env, and the SDK reads GROQ_API_KEY from the environment.
+3. Call client.chat.completions.create() with model=GROQ_MODEL and one user message asking it to reply with OK.
+4. Return the reply text from response.choices[0].message.content. console.groq.com
+Your task: Run this from the project root and share the reply or error. Keep the API key private.
+python -c "from rag_chatbot.rag.generation import check_groq; print(check_groq())"
+
+from groq import Groq
+from rag_chatbot.config import GROQ_MODEL
+
+def check_groq() -> str | None:
+    with Groq() as client:
+        response = client.chat.completions.create(
+            model=GROQ_MODEL,
+            messages=[
+                {"role": "user", "content": "Reply with only the word OK."},
+            ],
+        )
+    return response.choices[0].message.content
+
+
+Milestone 2, Step 2 — Create a Google Cloud project
+Google uses a Cloud project to hold the sign-in configuration for your app. In the next step, we’ll use that project to register Rag-Chatbot with Google. docs.streamlit.io
+1. Open the Google Cloud Console.
+2. Open the project selector at the top and choose New Project.
+3. Name it Rag Chatbot, click Create, and select it when it’s ready. If you already have a Google Cloud project for this app, select that one.
+Your task: Confirm that your project is selected in the console. There’s no local file to edit in this step.
+
+Milestone 2, Step 3 — Configure the Google consent screen
+Your Rag Chatbot Google Cloud project is already created. The consent screen tells users which app they’re signing in to and gives them a support contact.
+1. With Rag Chatbot selected in Google Cloud Console, open Google Auth Platform → Branding and click Get started.
+2. Under App Information, enter Rag Chatbot and select your email as the User support email.
+3. Under Audience, choose External so you can test with personal Google accounts.
+4. Enter your email under Contact Information, review Google’s policy, and click Create if you agree. developers.google.com
+Your task: Complete the setup and confirm that the Branding page shows Rag Chatbot. We’ll create the OAuth client in the next step.
+Open the Google Auth Platform → Branding page. Make sure Rag Chatbot is selected in the project picker at the top.
+
+You can also find it from the Google Cloud Console by typing Google Auth Platform in the top search bar and selecting the matching result. Then choose Branding in the left sidebar. developers.google.com
+
+If the page says Google Auth platform not configured yet, click Get started. That’s where we left off.
+Google Auth Platform ==> Hamburger menu => All products => Google Auth Platform
+
+
+Next step — Create the OAuth client
+1. Click Create OAuth client.
+2. For Application type, choose Web application.
+3. Name it Rag Chatbot Local.
+4. Under Authorized redirect URIs, click Add URI and enter exactly http://localhost:8501/oauth2callback.
+5. Click Create. docs.streamlit.io
+The redirect URI is where Google sends the browser back to Streamlit after sign-in. Use localhost when you test so it matches the URI you registered.
+
+Milestone 2 — Add your Google account as a test user
+Your OAuth client is ready. The Google Console showed that access is restricted to test users, so add the account you’ll use to test sign-in.
+1. In Google Auth Platform, click Audience in the left sidebar.
+2. Under Test users, click Add users.
+3. Enter the Google email address you’ll use to sign in to Rag Chatbot, then click Save.
+
+
+Next step — Connect Streamlit to your Google OAuth client
+Create .streamlit/secrets.toml in your project root, next to app.py. Streamlit reads the [auth] section to find your Google OAuth client and configure sign-in. docs.streamlit.io
+
+Add a section named [auth]. Under it, enter each setting as name = "value":
+Setting	Value
+redirect_uri	http://localhost:8501/oauth2callback
+client_id	Your Google OAuth client ID
+client_secret	Your replacement Google OAuth client secret
+cookie_secret	A random value generated using the command below
+server_metadata_url	https://accounts.google.com/.well-known/openid-configuration
+In Git Bash, generate your cookie_secret:
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+
+Paste the output into cookie_secret. Streamlit uses it to sign its login cookie.
+
+
+Next step — Add the Google sign-in button
+Edit app.py. Keep your page title, then add a sign-in check before the welcome message:
+1. Check st.user.is_logged_in to see whether the visitor has signed in.
+2. If they’re signed out, show a Sign in with Google button. Use st.login as its on_click callback, then call st.stop() so the rest of the page doesn’t run.
+3. Below that check, display a welcome message using st.user.name. docs.streamlit.io
+Restart the app so Streamlit picks up your secrets file:
+streamlit run app.py
+
+import streamlit as st
+
+st.title("Rag Chatbot")
+
+if not st.user.is_logged_in:
+    st.button("Sign in with Google", on_click=st.login)
+    st.stop()
+
+st.write(f"Welcome, {st.user.name}!")
+
+Next step — Add a sign-out button
+In app.py, add a Sign out button below the welcome message. Use st.logout as the button’s on_click callback, just as you used st.login for sign-in. Because the button comes after st.stop(), it only appears for signed-in users. docs.streamlit.io
+After st.write(f"Welcome, {st.user.name}!") add st.button("Sign-Out from Google", on_click=st.logout)
+
+Next step — Verify the Google identity fields
+Before we create a MongoDB user record, let’s confirm Streamlit receives the two fields we’ll use to recognize the same account across sign-ins:
+Field	What it means
+iss	The identity provider that issued the sign-in token.
+sub	The account’s stable identifier at that provider. Google keeps it the same even if the user’s email changes. developers.google.com
+In app.py, below the sign-in check, use st.user.to_dict() to access the fields. Temporarily display whether iss and sub are both present as a single True or False value. You only need to display the result of the check.
+identity = st.user.to_dict()
+has_identity_fields = bool(identity.get("iss") and identity.get("sub"))
+
+st.write("Google identity fields present", has_identity_fields)
+
+Next step — Create a unique user identity index in MongoDB
+Edit rag_chatbot/storage/mongo.py. Import MONGODB_DB from your config and add a function named ensure_user_identity_index().
+
+Inside the function, open a MongoClient using the same with pattern as ping_mongodb(). Select the users collection with client[MONGODB_DB]["users"]. Use create_index() to make a unique compound index on oidc_issuer and oidc_subject. Set unique=True, name the index unique_oidc_identity, and return the result of create_index(). This lets MongoDB enforce one user record per issuer and subject pair.
+
+from pymongo import MongoClient
+from rag_chatbot.config import MONGODB_DB, MONGODB_URI
+def ensure_user_identity_index() -> str:
+    with MongoClient(MONGODB_URI, serverSelectionTimeoutMS=3000) as client:
+        users = client[MONGODB_DB]["users"]
+        return users.create_index(
+            [("oidc_issuer", 1), ("oidc_subject", 1)],
+            unique=True,
+            name="unique_oidc_identity",
+        )
+
+ensure_user_identity_index() asks MongoDB to enforce one user record per Google identity. The identity is the pair of values we checked in Streamlit: the issuer (iss) and the account identifier (sub).
+- with MongoClient(...) as client opens a MongoDB client for this operation. PyMongo waits up to three seconds to find a suitable server, and the with block closes the client when the function finishes.
+- users = client[MONGODB_DB]["users"] selects the users collection inside your configured database, rag_chatbot.
+- [("oidc_issuer", 1), ("oidc_subject", 1)] tells MongoDB to index the two fields together. The 1 means ascending order.
+- unique=True means the combination must be unique. Two users can have the same Google issuer because their account identifiers differ. If an insert tries to reuse the same issuer and account identifier, MongoDB rejects it.
+- name="unique_oidc_identity" gives the index a readable name. create_index() returns that name, which is why the function’s return type is str.
+When we add user creation, this index will protect against duplicate records even if two requests for the same account arrive at the same time.
+[("oidc_issuer", 1), ("oidc_subject", 1)]
+Each tuple tells MongoDB which field to index and in which direction:
+Tuple	Meaning
+"(""oidc_issuer"", 1)"	Index the identity provider first, such as https://accounts.google.com.
+"(""oidc_subject"", 1)"	Within each provider, index the account identifier second.
+oidc_issuer and oidc_subject are the field names we chose for MongoDB. They store the values Google sends as iss and sub. The 1 means ascending order for each field.
+
+Together, the two tuples define one compound index. With unique=True, MongoDB allows two accounts from the same provider as long as their account identifiers differ.
+
+
+Next step — Get or create a MongoDB user
+When someone signs in, the app needs the same internal MongoDB user ID every time. We’ll use an upsert, which finds an existing record or inserts one if it’s missing.
+
+In rag_chatbot/storage/mongo.py, add a function called get_or_create_user(issuer, subject):
+1. Open the users collection using the same setup as your index function.
+2. Use find_one_and_update() to match oidc_issuer and oidc_subject. Use $setOnInsert to set created_at only when a new record is created.
+3. Pass upsert=True and return_document=ReturnDocument.AFTER. Import ReturnDocument from pymongo.
+4. Return the record’s _id. We’ll use this ID later to scope document and chat queries.
+Your task: Write the function, then run the check below after confirming the unique index exists. It creates one local test user and should print True, showing that two calls for the same identity return the same ID.
+python -c "from rag_chatbot.storage.mongo import get_or_create_user; print(get_or_create_user('https://example.invalid', 'setup-check') == get_or_create_user('https://example.invalid', 'setup-check'))"
+
+In rag_chatbot/storage/mongo.py, add these imports, replacing your existing MongoClient import with the combined line:
+from datetime import datetime, timezone
+
+from pymongo import MongoClient, ReturnDocument
+
+Then add this function below ensure_user_identity_index():
+def get_or_create_user(issuer: str, subject: str):
+    with MongoClient(MONGODB_URI, serverSelectionTimeoutMS=3000) as client:
+        users = client[MONGODB_DB]["users"]
+        user = users.find_one_and_update(
+            {"oidc_issuer": issuer, "oidc_subject": subject},
+            {"$setOnInsert": {"created_at": datetime.now(timezone.utc)}},
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+        return user["_id"]
+
+The first call for an identity creates a record and sets created_at. Later calls return the same _id and preserve the original creation time. ReturnDocument.AFTER lets the function read the record immediately after MongoDB creates it.
+
+Your task: With the unique index in place, run the check below. It creates one local test user and should print True.
+python -c "from rag_chatbot.storage.mongo import get_or_create_user; user_id = get_or_create_user('https://example.invalid', 'setup-check'); print(user_id)"
+
+Next step — Connect Google sign-in to MongoDB
+Your test confirmed that the same identity returns the same MongoDB ID. Now let’s use that function with your real Google sign-in.
+
+In app.py:
+1. Import get_or_create_user from rag_chatbot.storage.mongo.
+2. Below the sign-in check, read iss and sub from st.user.to_dict(). If either is missing, show an error and call st.stop().
+3. Pass those two values to get_or_create_user() and save the result as user_id.
+4. Replace the temporary True display with Account connected. You can keep the welcome message and sign-out button.
+user_id is the value we’ll use to load only the signed-in user’s documents and chats.
+
+In app.py, add this import below import streamlit as st:
+from rag_chatbot.storage.mongo import get_or_create_user
+
+Replace the temporary True check with this block. Put it after the signed-out if block and before the welcome message and sign-out button:
+identity = st.user.to_dict()
+issuer = identity.get("iss")
+subject = identity.get("sub")
+
+if not issuer or not subject:
+    st.error("Google sign-in did not provide the required identity fields.")
+    st.stop()
+
+user_id = get_or_create_user(issuer, subject)
+st.success("Account connected")
+
+get_or_create_user() gives the app the MongoDB _id for the signed-in account. We’ll use user_id when we add private documents and chats.
+
+
+
+-------------------------------------------------------------------------------------------------
+
+Milestone 3, Step 1 — Add a document upload form
+For each coding step, I’ll give you the file path, the implementation, a usage example, and a short check.
+Implementation
+Create rag_chatbot/ui/documents.py:
+import streamlit as st
+
+
+def render_document_upload_form() -> None:
+    """Show the document upload form and check that both fields are filled."""
+    with st.form("document_upload"):
+        display_name = st.text_input("Document name")
+        uploaded_file = st.file_uploader("Choose a PDF or TXT file", type=["pdf", "txt"])
+        submitted = st.form_submit_button("Check upload")
+
+    if not submitted:
+        return
+
+    if not display_name.strip() or uploaded_file is None:
+        st.warning("Enter a document name and choose a file.")
+        return
+
+    st.success("The document name and file are ready for processing.")
+
+st.form() submits both fields together. st.file_uploader() filters the picker to PDF and TXT files, and .strip() catches names made entirely of spaces. This step checks the form inputs. We’ll add file validation and storage in later steps. Streamlit Docs
+Usage example
+In app.py, add this with your imports:
+from rag_chatbot.ui.documents import render_document_upload_form
+
+Call the function below st.success("Account connected") so the form appears after sign-in:
+render_document_upload_form()
+
+Verify
+1. Click Check upload with the fields empty. You should see a warning.
+2. Enter Service Guide, select a .pdf or .txt file, and click Check upload. You should see the success message.
+
+
+Milestone 3, Step 2 — Validate the upload in Python
+Create rag_chatbot/rag/upload_validation.py. This helper checks that the upload has a supported extension and contains some data. It returns the normalized extension so we can use it when naming the saved file.
+from pathlib import Path
+
+
+def validate_upload(filename: str, content: bytes) -> str:
+    """Return the file extension or raise ValueError for an invalid upload."""
+    extension = Path(filename).suffix.lower()
+
+    if extension not in {".pdf", ".txt"}:
+        raise ValueError("Choose a PDF or TXT file.")
+
+    if not content:
+        raise ValueError("The uploaded file is empty.")
+
+    return extension
+
+.lower() lets guide.TXT pass the same check as guide.txt. This is an initial check. The text extractor will check whether the file can actually be read.
+
+
+Milestone 3, Step 4 — Build a storage key for each upload
+Create rag_chatbot/storage/uploads.py:
+from bson import ObjectId
+
+
+def build_upload_key(
+    owner_id: ObjectId,
+    document_id: ObjectId,
+    extension: str,
+) -> str:
+    """Return the file's location relative to data/uploads/."""
+    return f"{owner_id}/{document_id}{extension}"
+
+The owner_id identifies the signed-in user’s folder. The document_id becomes the filename, so two uploads named guide.txt can have different storage locations. Pass the extension returned by validate_upload().
+Usage example
+Run this from your project root in Git Bash:
+python -c "from bson import ObjectId; from rag_chatbot.storage.uploads import build_upload_key; print(build_upload_key(ObjectId(), ObjectId(), '.txt'))"
+
+You should see a key like 67aa00000000000000000001/67aa00000000000000000002.txt. This function builds the key. In the next step, we’ll use it to save the file under data/uploads/.
+
+Your task: Run the example and confirm that the result has an owner ID folder and a document ID filename ending in .txt.
+
+
+Milestone 3, Step 5 — Save an uploaded file locally
+In rag_chatbot/storage/uploads.py, add these imports and the storage directory near the top:
+from pathlib import Path
+
+from rag_chatbot.rag.upload_validation import validate_upload
+
+UPLOADS_DIR = Path(__file__).resolve().parents[2] / "data" / "uploads"
+
+Keep build_upload_key() and add this function below it:
+def save_original_upload(
+    owner_id: ObjectId,
+    document_id: ObjectId,
+    filename: str,
+    content: bytes,
+) -> str:
+    """Save the original file and return its relative storage key."""
+    extension = validate_upload(filename, content)
+    file_key = build_upload_key(owner_id, document_id, extension)
+
+    file_path = UPLOADS_DIR / file_key
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+
+    output = file_path.open("xb")
+    try:
+        with output:
+            output.write(content)
+    except OSError:
+        file_path.unlink(missing_ok=True)
+        raise
+
+    return file_key
+
+"xb" creates a new binary file and raises an error if the path already exists. If writing fails after the file is created, the error handler removes the incomplete file. Later, MongoDB will store the returned file_key so the app can find the original.
+Usage example
+Run python in Git Bash, then enter these lines:
+from bson import ObjectId
+from rag_chatbot.storage.uploads import UPLOADS_DIR, save_original_upload
+
+key = save_original_upload(ObjectId(), ObjectId(), "guide.txt", b"Service guide")
+print(key)
+print((UPLOADS_DIR / key).read_text(encoding="utf-8"))
+
+
+Milestone 3, Step 6 — Enforce unique document names per user
+Now that an original file can be saved and read back, we’ll use PyMongo to prepare the documents collection. Each user can use a display name like Service Guide once, and a different user can use that same name in their own library.
+Implementation
+Create rag_chatbot/storage/documents.py:
+from pymongo import MongoClient
+
+from rag_chatbot.config import MONGODB_DB, MONGODB_URI
+
+
+def ensure_document_name_index() -> str:
+    """Enforce one normalized document name per owner."""
+    with MongoClient(MONGODB_URI, serverSelectionTimeoutMS=3000) as client:
+        documents = client[MONGODB_DB]["documents"]
+        return documents.create_index(
+            [("owner_id", 1), ("name_key", 1)],
+            unique=True,
+            name="unique_owner_document_name",
+        )
+
+This works like the unique index you created for Google identities. MongoDB checks the pair of owner_id and name_key. In the next step, we’ll generate name_key from the display name so Service Guide and service guide count as the same name for one user.
+Verify
+From your project root in Git Bash, run:
+python -c "from rag_chatbot.storage.documents import ensure_document_name_index; print(ensure_document_name_index())"
+
+Milestone 3, Step 7 — Normalize document names
+Use Python’s .strip() and .casefold() to keep a readable display name and create a consistent name_key for the MongoDB index.
+Implementation
+Add this function to rag_chatbot/storage/documents.py:
+def normalize_document_name(display_name: str) -> tuple[str, str]:
+    """Return the cleaned display name and its lookup key."""
+    cleaned_name = display_name.strip()
+    if not cleaned_name:
+        raise ValueError("Enter a document name.")
+
+    return cleaned_name, cleaned_name.casefold()
+
+For example, "  Service Guide  " becomes "Service Guide" in the interface and "service guide" in the index. The index you just created will use that key to detect duplicates for the same owner.
+Verify
+Run this in Git Bash:
+python -c "from rag_chatbot.storage.documents import normalize_document_name; print(normalize_document_name('  Service Guide  '))"
+
+
+Milestone 3, Step 8 — Create a document record in MongoDB
+We’ll use PyMongo to record who owns the upload, where the original file is stored, and whether indexing has started. The original file stays under data/uploads/. MongoDB stores its relative file_key.
+Implementation
+In rag_chatbot/storage/documents.py, add these imports:
+from datetime import datetime, timezone
+
+from bson import ObjectId
+
+Then add this function below normalize_document_name():
+def create_document_record(
+    *,
+    document_id: ObjectId,
+    owner_id: ObjectId,
+    display_name: str,
+    file_key: str,
+    file_type: str,
+) -> ObjectId:
+    """Insert a document record with an initial processing status."""
+    cleaned_name, name_key = normalize_document_name(display_name)
+
+    record = {
+        "_id": document_id,
+        "owner_id": owner_id,
+        "display_name": cleaned_name,
+        "name_key": name_key,
+        "file_key": file_key,
+        "file_type": file_type,
+        "status": "processing",
+        "created_at": datetime.now(timezone.utc),
+    }
+
+    with MongoClient(MONGODB_URI, serverSelectionTimeoutMS=3000) as client:
+        documents = client[MONGODB_DB]["documents"]
+        return documents.insert_one(record).inserted_id
+
+The * means callers pass each argument by name, which helps avoid mixing up the owner and document IDs. The unique index checks the owner and normalized name when insert_one() runs.
+Usage example
+Run python in Git Bash and enter this example. It creates a local test file and a matching MongoDB record.
+from bson import ObjectId
+from rag_chatbot.storage.documents import create_document_record
+from rag_chatbot.storage.uploads import save_original_upload
+
+owner_id = ObjectId()
+document_id = ObjectId()
+file_key = save_original_upload(owner_id, document_id, "guide.txt", b"Service guide")
+
+saved_id = create_document_record(
+    document_id=document_id,
+    owner_id=owner_id,
+    display_name="Service Guide",
+    file_key=file_key,
+    file_type="txt",
+)
+print(saved_id == document_id)
+
+
+Milestone 3, Step 9 — Update a document’s processing status
+Before connecting the upload form to storage, we’ll use PyMongo to move a document from processing to ready or failed. The update will check both the document ID and its owner ID.
+Implementation
+Add this function to rag_chatbot/storage/documents.py:
+def finish_document_processing(
+    owner_id: ObjectId,
+    document_id: ObjectId,
+    status: str,
+) -> bool:
+    """Finish processing a document owned by the given user."""
+    if status not in {"ready", "failed"}:
+        raise ValueError("Status must be 'ready' or 'failed'.")
+
+    with MongoClient(MONGODB_URI, serverSelectionTimeoutMS=3000) as client:
+        documents = client[MONGODB_DB]["documents"]
+        result = documents.update_one(
+            {"_id": document_id, "owner_id": owner_id, "status": "processing"},
+            {"$set": {"status": status}},
+        )
+        return result.modified_count == 1
+
+update_one() changes the status only when the document belongs to that owner and is still processing. Later, the indexing step will set ready after the document’s chunks are searchable.
+Usage example
+In the same Python session as the previous step, use the test record’s owner_id and document_id:
+from rag_chatbot.storage.documents import finish_document_processing
+
+print(finish_document_processing(ObjectId(), document_id, "failed"))
+print(finish_document_processing(owner_id, document_id, "failed"))
+print(finish_document_processing(owner_id, document_id, "failed"))
+
+Milestone 3, Step 10 — Register and save an upload together
+We’ll connect the MongoDB record and local file storage in one function. Creating the record first lets MongoDB reject a duplicate name before the app writes another file.
+Implementation
+Create rag_chatbot/rag/ingestion.py:
+from bson import ObjectId
+
+from rag_chatbot.rag.upload_validation import validate_upload
+from rag_chatbot.storage.documents import (
+    create_document_record,
+    finish_document_processing,
+)
+from rag_chatbot.storage.uploads import build_upload_key, save_original_upload
+
+
+def register_upload(
+    owner_id: ObjectId,
+    display_name: str,
+    filename: str,
+    content: bytes,
+) -> ObjectId:
+    """Create a document record and save its original file."""
+    extension = validate_upload(filename, content)
+    document_id = ObjectId()
+    file_key = build_upload_key(owner_id, document_id, extension)
+
+    create_document_record(
+        document_id=document_id,
+        owner_id=owner_id,
+        display_name=display_name,
+        file_key=file_key,
+        file_type=extension.removeprefix("."),
+    )
+
+    try:
+        save_original_upload(owner_id, document_id, filename, content)
+    except OSError:
+        finish_document_processing(owner_id, document_id, "failed")
+        raise
+
+    return document_id
+
+The same document_id links the MongoDB record to its file. A successful save leaves the record at processing so the indexing step can pick it up later. If saving raises an OSError, we mark the record failed.
+Usage example
+Open python in Git Bash and enter:
+from bson import ObjectId
+from rag_chatbot.rag.ingestion import register_upload
+
+owner_id = ObjectId()
+document_id = register_upload(
+    owner_id, "Service Guide", "guide.txt", b"Service guide"
+)
+print(document_id)

@@ -1,8 +1,10 @@
 import streamlit as st
+from bson import ObjectId
+from pymongo.errors import DuplicateKeyError, PyMongoError
 from rag_chatbot.rag.upload_validation import validate_upload
+from rag_chatbot.rag.ingestion import index_registered_document, register_upload
 
-
-def render_document_upload_form() -> None:
+def render_document_upload_form(owner_id: ObjectId) -> None:
     """Show the document upload form and check that both fields are filled."""
     with st.form("document_upload"):
         display_name = st.text_input("Document name")
@@ -17,9 +19,27 @@ def render_document_upload_form() -> None:
         return
 
     try:
-        validate_upload(uploaded_file.name, uploaded_file.getvalue())
+        document_id = register_upload(
+            owner_id=owner_id,
+            display_name=display_name,
+            filename=uploaded_file.name,
+            content=uploaded_file.getvalue(),
+        )
+    except DuplicateKeyError:
+        st.warning("You already have a document with that name.")
+        return
     except ValueError as error:
         st.warning(str(error))
         return
+    except (OSError, PyMongoError):
+        st.error("The document could not be saved.")
+        return
 
-    st.success("The document name and file are ready for processing.")
+    try:
+        with st.spinner("Indexing your document..."):
+            chunk_count = index_registered_document(owner_id, document_id)
+    except Exception:
+        st.error("The original file was saved, but indexing did not finish.")
+        return
+
+    st.success(f"Document ready. Indexed {chunk_count} chunk(s).")

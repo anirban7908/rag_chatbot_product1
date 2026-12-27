@@ -64,3 +64,15 @@ def finish_document_processing(
             {"$set": {"status": status}},
         )
         return result.modified_count == 1
+    
+def get_processing_document(
+    owner_id: ObjectId,
+    document_id: ObjectId,
+) -> dict | None:
+    """Find a processing document owned by the given user."""
+    with MongoClient(MONGODB_URI, serverSelectionTimeoutMS=3000) as client:
+        documents = client[MONGODB_DB]["documents"]
+        return documents.find_one(
+            {"_id": document_id, "owner_id": owner_id, "status": "processing"},
+            {"file_key": 1, "file_type": 1, "status": 1},
+        )

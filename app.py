@@ -20,5 +20,5 @@ if not issuer or not subject:
     
 user_id = get_or_create_user(issuer, subject)
 st.success("Account connected")
-render_document_upload_form()
+render_document_upload_form(user_id)
     

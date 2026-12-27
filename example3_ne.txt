@@ -1,0 +1,7 @@
+Key Eras in AI's Evolution
+
+• Roots & Foundations (Antiquity–1950s): Early stories of artificial beings, formal logic, computing pioneers, and the founding of AI as an academic discipline at the 1956 Dartmouth workshop (where John McCarthy coined the term).
+• Symbolic AI & First Winter (1950s–1970s): Early problem-solving and rule-based programs gave way to tempered expectations and funding cuts around the mid-1970s.
+• Expert Systems & Second Winter (1980s–1990s): Commercial expert systems and renewed interest in connectionism and robotics were followed by another slowdown, after which narrow AI quietly moved into background systems.
+• Big Data & Deep Learning (2000s–2010s): Larger datasets and GPU-accelerated neural networks (notably after 2012) pushed AI past older techniques.
+• Transformers & Generative Boom (2017–Present): The 2017 transformer architecture unlocked large language models, multimodal media generation, reasoning models (emerging in 2024), and broader debates over alignment, regulation, and compute.

@@ -1,0 +1,100 @@
+RAG-CHATBOT — QUICK BUILD CHECKLIST
+
+Goal
+Build a private Streamlit chatbot. Users sign in with Google, upload
+PDF/TXT files, attach them to chats, and get answers with source citations.
+MongoDB holds records and chat history. Chroma searches document passages.
+Groq writes the answer from the excerpts the app retrieves.
+
+Current step — 3.14E, test automatic indexing from the Streamlit form.
+DONE = completed. IN PROGRESS = current work. PENDING = still to do.
+UNCONFIRMED = the check result has not been reported.
+
+MILESTONE 1 — SET UP THE LOCAL PROJECT
+
+1.01 [DONE] Create and activate the Python virtual environment.
+1.02 [DONE] Install Streamlit, Groq, Sentence Transformers, Chroma, PyMongo,
+            pypdf, and python-dotenv.
+1.03 [DONE] Save package versions in requirements.txt and run pip check.
+1.04 [DONE] Create app.py and run the first Streamlit page.
+1.05 [DONE] Create .env.example and a private local .env.
+1.06 [DONE] Configure .gitignore to exclude local secrets, data, and .venv.
+1.07 [DONE] Load environment settings in rag_chatbot/config.py.
+1.08 [DONE] Connect to the running MongoDB server and confirm it responds.
+1.09 [DONE] Open the persistent Chroma directory and check its heartbeat.
+1.10 [DONE] Write a Chroma test record and read it from a fresh process.
+1.11 [DONE] Generate embeddings locally with all-MiniLM-L6-v2.
+1.12 [DONE] Create a Groq API key and confirm Python can read it privately.
+1.13 [UNCONFIRMED] Run check_groq() and confirm a live model reply.
+
+MILESTONE 2 — ADD GOOGLE SIGN-IN
+
+2.01 [DONE] Install Streamlit's auth extra and verify Authlib.
+2.02 [DONE] Create and select the Rag Chatbot project in Google Cloud.
+2.03 [DONE] Configure the Google consent screen.
+2.04 [DONE] Create the OAuth web client and register the localhost callback.
+2.05 [DONE] Add a Google test account and replace the original client secret.
+2.06 [DONE] Configure private Streamlit secrets and generate a cookie secret.
+2.07 [DONE] Add the Google sign-in button and test the login flow.
+2.08 [DONE] Add sign-out and return to the login screen.
+2.09 [DONE] Check Google's issuer (iss) and account identifier (sub).
+2.10 [DONE] Create the unique identity index in MongoDB.
+2.11 [DONE] Test that repeated sign-ins map to the same MongoDB user ID.
+2.12 [DONE] Connect Google sign-in to the MongoDB user record in app.py.
+
+MILESTONE 3 — UPLOAD AND INDEX PRIVATE DOCUMENTS
+
+3.01 [DONE] Build the Streamlit document name field and PDF/TXT file picker.
+3.02 [DONE] Write Python validation for file extension and empty content.
+3.03 [DONE] Connect validation to the form and test empty and valid files.
+3.04 [DONE] Build a storage key from the owner ID and document ID.
+3.05 [DONE] Save a sample original under data/uploads/ and read it back.
+3.06 [DONE] Create the unique document-name index per owner in MongoDB.
+3.07 [DONE] Trim display names and create a case-insensitive lookup key.
+3.08 [DONE] Insert document metadata with an initial processing status.
+3.09 [DONE] Test an owner-checked update to ready or failed.
+3.10 [DONE] Verify register_upload() saves the original and rejects a
+             duplicate normalized name for the same owner.
+3.11 [UNCONFIRMED] Verify saving and duplicate feedback in the Streamlit form.
+3.12 [DONE] Add UTF-8 TXT and selectable PDF extraction with page references.
+3.13 [DONE] Add overlapping chunks that keep their original page numbers.
+3.14A [DONE] Encode passages and verify two vectors of 384 values.
+3.14B [DONE] Store chunks in Chroma and verify a passage and its PDF page.
+3.14C [UNCONFIRMED] Check the processing document lookup with two owner IDs.
+3.14D [UNCONFIRMED] Run the saved-file indexing pipeline and verify ready status.
+3.14E [IN PROGRESS] Trigger indexing from Streamlit and test ready and
+                    failed outcomes using readable and whitespace-only TXT files.
+3.15 [PENDING] Show the user's documents and processing, ready, or failed
+                status in Streamlit.
+
+MILESTONE 4 — BUILD CHATS AND HISTORY
+
+4.01 [PENDING] Let users create, list, rename, and reopen their own chats.
+4.02 [PENDING] Attach one or more ready documents from the user's library.
+4.03 [PENDING] Save and reload messages and citations in MongoDB.
+4.04 [PENDING] Delete a chat and its messages and links while keeping its
+                library documents available.
+
+MILESTONE 5 — RETRIEVE PASSAGES AND GENERATE ANSWERS
+
+5.01 [PENDING] Verify chat ownership and find its ready attached documents.
+5.02 [PENDING] Embed the question and search Chroma with both owner and
+                attachment filters. Use chat context for follow-up questions.
+5.03 [PENDING] Send relevant excerpts to Groq and cite the document name and
+                PDF page. Explain when the excerpts provide too little evidence.
+5.04 [PENDING] Persist answers and handle Groq limits and request failures.
+
+MILESTONE 6 — TEST THE COMPLETE APP
+
+6.01 [PENDING] Reopen and continue a chat after signing in from a fresh session.
+6.02 [PENDING] Verify two Google accounts cannot access each other's data.
+6.03 [PENDING] Verify two chats under one account retrieve only their own
+                attached documents.
+6.04 [PENDING] Check duplicate uploads, failed indexing, missing attachments,
+                and chat deletion from the normal app screens.
+
+GITHUB CHECKPOINT
+
+[DONE] Create the GitHub repository, review staged files, and commit locally.
+[DONE] Set origin and verify the remote URL and local master branch.
+[UNCONFIRMED] Push master and confirm the committed files appear on GitHub.
