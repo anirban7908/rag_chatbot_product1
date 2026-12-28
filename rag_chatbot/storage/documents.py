@@ -76,3 +76,13 @@ def get_processing_document(
             {"_id": document_id, "owner_id": owner_id, "status": "processing"},
             {"file_key": 1, "file_type": 1, "status": 1},
         )
+
+def list_user_documents(owner_id: ObjectId) -> list[dict]:
+    """Return all document records owned by the given user, newest first."""
+    with MongoClient(MONGODB_URI, serverSelectionTimeoutMS=3000) as client:
+        documents = client[MONGODB_DB]["documents"]
+        cursor = documents.find(
+            {"owner_id": owner_id},
+            {"display_name": 1, "file_type": 1, "status": 1, "created_at": 1},
+        ).sort("created_at", -1)
+        return list(cursor)

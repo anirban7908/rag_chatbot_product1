@@ -40,7 +40,7 @@ def read_chroma_test_record():
 
 def get_document_collection():
     return get_chroma_client().get_or_create_collection(
-        name="document_chunks_minilm",
+        name="document_chunks_gemini",
         embedding_function=None,
         configuration={"hnsw": {"space": "cosine"}},
     )

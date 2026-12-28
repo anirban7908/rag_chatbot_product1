@@ -3,6 +3,7 @@ from bson import ObjectId
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from rag_chatbot.rag.upload_validation import validate_upload
 from rag_chatbot.rag.ingestion import index_registered_document, register_upload
+from rag_chatbot.storage.documents import list_user_documents
 
 def render_document_upload_form(owner_id: ObjectId) -> None:
     """Show the document upload form and check that both fields are filled."""
@@ -43,3 +44,24 @@ def render_document_upload_form(owner_id: ObjectId) -> None:
         return
 
     st.success(f"Document ready. Indexed {chunk_count} chunk(s).")
+
+
+def render_document_list(owner_id: ObjectId) -> None:
+    st.subheader("Your Documents")
+    docs = list_user_documents(owner_id)
+
+    if not docs:
+        st.info("No documents uploaded yet.")
+        return
+
+    status_badges = {
+        "ready": ":green[Ready]",
+        "processing": ":orange[Processing]",
+        "failed": ":red[Failed]",
+    }
+
+    for doc in docs:
+        col1, col2, col3 = st.columns([3, 1, 1])
+        col1.write(f"**{doc['display_name']}**")
+        col2.write(doc["file_type"].upper())
+        col3.markdown(status_badges.get(doc["status"], doc["status"]))
